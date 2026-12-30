@@ -1,13 +1,16 @@
 """Double-clap wake detector for Jarvis's ears.
 
-A clap is a short, sharp transient: a peak well above the room's noise floor
-and a crest factor (peak / RMS) high enough that speech and music never
-qualify — those last too long. Two such transients a short beat apart are the
-wake signal, so a single bump, cough or dropped pen never triggers it.
+A clap is a short, sharp transient: a peak above a low absolute bar and a
+crest factor (peak / RMS) high enough that speech and music never qualify —
+those last too long. Two such transients a short beat apart are the wake
+signal, so a single bump, cough or dropped pen never triggers it.
 
-The noise floor adapts to the room while it listens. Everything runs on the
-caller's audio thread — plain numpy over one frame, microseconds of work —
-so there is no thread of its own to fail.
+Webcam mics (the C920 in particular) crush a clap's energy below speech
+level while leaving its sharpness, so the bars are low and absolute: crest
+separates a clap from a voice, not loudness. The noise floor still adapts to
+the room, but it only helps the detector settle — it never gates a candidate.
+Everything runs on the caller's audio thread — plain numpy over one frame,
+microseconds of work — so there is no thread of its own to fail.
 """
 
 from __future__ import annotations
@@ -22,19 +25,17 @@ class ClapDetector:
     def __init__(
         self,
         sample_rate: int = 16000,
-        min_peak: float = 0.25,  # a clap quieter than this never counts
-        min_rms: float = 0.025,  # absolute energy bar, whatever the floor is
-        spike_ratio: float = 5.0,  # rms must beat the floor times this
+        min_peak: float = 0.025,  # a clap quieter than this never counts
+        min_rms: float = 0.001,  # absolute energy bar, whatever the floor is
         min_crest: float = 4.5,  # peak / rms: sharp, not sustained
         max_clap_s: float = 0.15,  # longer than this: speech, a knock, a door
         min_gap_s: float = 0.12,  # closer: the echo of the first clap
-        max_gap_s: float = 0.70,  # wider: the first clap has expired
+        max_gap_s: float = 1.2,  # wider: the first clap has expired
         cooldown_s: float = 1.5,  # no second wake right after the first
     ) -> None:
         self.sample_rate = sample_rate
         self.min_peak = min_peak
         self.min_rms = min_rms
-        self.spike_ratio = spike_ratio
         self.min_crest = min_crest
         self.max_clap_s = max_clap_s
         self.min_gap_s = min_gap_s
@@ -67,7 +68,7 @@ class ClapDetector:
 
         spike = (
             peak >= self.min_peak
-            and rms >= max(self.min_rms, self._floor * self.spike_ratio)
+            and rms >= self.min_rms
             and peak / max(rms, 1e-6) >= self.min_crest
         )
         if not self._in_clap:

@@ -6,13 +6,15 @@
  * has been fed, not wall time), so a stalled stream never invents a clap gap.
  */
 
-const MIN_PEAK = 0.25; // a clap quieter than this never counts
-const MIN_RMS = 0.025; // absolute energy bar, whatever the floor is
-const SPIKE_RATIO = 5.0; // rms must beat the floor times this
+// Webcam mics (the C920 in particular) crush a clap's energy below speech
+// level while leaving its sharpness, so the bars are low and absolute: crest
+// separates a clap from a voice, not loudness. The floor only helps settle.
+const MIN_PEAK = 0.025; // a clap quieter than this never counts
+const MIN_RMS = 0.001; // absolute energy bar, whatever the floor is
 const MIN_CREST = 4.5; // peak / rms: sharp, not sustained
 const MAX_CLAP_S = 0.15; // longer than this: speech, a knock, a door
 const MIN_GAP_S = 0.12; // closer: the echo of the first clap
-const MAX_GAP_S = 0.7; // wider: the first clap has expired
+const MAX_GAP_S = 1.2; // wider: the first clap has expired
 const COOLDOWN_S = 1.5; // no second wake right after the first
 
 export class ClapDetector {
@@ -40,9 +42,7 @@ export class ClapDetector {
     this.t += chunk.length / sampleRate;
 
     const spike =
-      peak >= MIN_PEAK &&
-      rms >= Math.max(MIN_RMS, this.floor * SPIKE_RATIO) &&
-      peak / Math.max(rms, 1e-6) >= MIN_CREST;
+      peak >= MIN_PEAK && rms >= MIN_RMS && peak / Math.max(rms, 1e-6) >= MIN_CREST;
     if (!this.inClap) {
       if (spike) {
         this.inClap = true;

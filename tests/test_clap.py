@@ -53,10 +53,28 @@ def test_first_clap_alone_expires_then_pairs_with_a_later_one():
     # so nothing fires within this window.
     frames = (
         [silence(), clap_frame(), silence()]
-        + [silence()] * 10
+        + [silence()] * 20
         + [silence(), clap_frame(), silence()]
     )
     assert not any(d.process(f) for f in frames)
+
+
+def test_soft_clap_from_a_webcam_mic_wakes():
+    """The C920 crushes a clap to ~0.03 peak — quiet, sharp, still a clap."""
+    f = np.zeros(FRAME, dtype=np.int16)
+    f[:20] = int(0.03 * 32767)
+    d = ClapDetector(sample_rate=SR)
+    fired = [d.process(x) for x in (silence(), f, silence(), silence(), f, silence())]
+    assert fired == [False, False, False, False, False, True]
+
+
+def test_room_noise_below_the_bar_does_not_wake():
+    """A quiet room never counts, whatever the floor says."""
+    rng = np.random.default_rng(7)
+    noise = (rng.standard_normal(FRAME) * 0.004 * 32767).astype(np.int16)
+    d = ClapDetector(sample_rate=SR)
+    fired = [d.process(x) for x in (noise, noise, noise, noise, noise, noise)]
+    assert not any(fired)
 
 
 def test_cooldown_blocks_a_second_double_clap():

@@ -53,6 +53,20 @@ describe('ClapDetector', () => {
     expect(fired2.some(Boolean)).toBe(false); // immediately again: within the cooldown
   });
 
+  it('wakes on a quiet webcam-mic clap', () => {
+    // The C920 crushes a clap to ~0.03 peak — quiet, sharp, still a clap.
+    const soft = () => {
+      const f = new Float32Array(FRAME);
+      f.fill(0.03, 0, 20);
+      return f;
+    };
+    const d = new ClapDetector();
+    const fired = [silence(), soft(), silence(), silence(), soft(), silence()].map((f) =>
+      d.process(f, SR),
+    );
+    expect(fired).toEqual([false, false, false, false, false, true]);
+  });
+
   it('reset clears a pending clap', () => {
     const d = new ClapDetector();
     d.process(clap(), SR);

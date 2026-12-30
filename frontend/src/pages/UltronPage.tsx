@@ -1582,8 +1582,11 @@ export function UltronPage() {
   const startMic = useCallback(async () => {
     try {
       const old = wakeSound();
+      // Noise suppression and AGC smear the sharp transient a clap is made of —
+      // the double-clap wake needs the raw hit. Echo cancellation stays on so
+      // Jarvis's own voice never feeds the wake.
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false },
       });
       const ctx = await awake(old);
       if (ctx !== old) outAnalyserRef.current = null; // it belonged to the old one
