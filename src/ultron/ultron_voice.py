@@ -21,6 +21,13 @@ from ultron import languages
 VOICE = os.environ.get("ULTRON_VOICE", "en-US-ChristopherNeural")
 PITCH = os.environ.get("ULTRON_PITCH", "-12Hz")
 RATE = os.environ.get("ULTRON_RATE", "-6%")
+# The house voice: local Kokoro, British male (the butler), clean — no metallic FX.
+# Set ULTRON_VOICE_BACKEND=edge to bring the old Edge + FX chain back to the front.
+LOCAL_VOICE = os.environ.get("ULTRON_LOCAL_VOICE", "bm_george")
+LOCAL_SPEED = float(os.environ.get("ULTRON_LOCAL_SPEED", "1.0"))
+_backend: object | None = None
+_backend_failed = False
+_KOKORO_ID = re.compile(r"^[abzfijpeh][fm]_[a-z0-9]+$")
 # Hindi (Devanagari) read by an English voice comes out mangled: it gets a Hindi voice.
 HINDI_VOICE = os.environ.get("ULTRON_HINDI_VOICE", languages.get("hi")["tts_voice"])
 # Hindi in Latin letters ("haan sir, koi aur baat") too: the model often writes it that
@@ -89,9 +96,44 @@ def warm() -> None:
     threading.Thread(target=load, name="ultron-voice-warm", daemon=True).start()
 
 
+def _local_synth(text: str, voice: str | None) -> tuple[np.ndarray, int] | None:
+    """Local Kokoro synthesis (British butler voice), or None when unavailable."""
+    global _backend, _backend_failed
+    if os.environ.get("ULTRON_VOICE_BACKEND") == "edge":
+        return None
+    if _backend_failed:
+        return None
+    try:
+        if _backend is None:
+            from ultron.speech._tts_discovery import get_tts_backend
+
+            _backend = get_tts_backend("kokoro")
+        if _backend is None:
+            _backend_failed = True
+            return None
+        # A configured Edge voice name is not a Kokoro id: keep the house voice.
+        vid = voice if voice and _KOKORO_ID.match(voice) else LOCAL_VOICE
+        import io
+
+        import soundfile as sf
+
+        result = _backend.synthesize(text, voice_id=vid, speed=LOCAL_SPEED)  # type: ignore[union-attr]
+        if not result.audio:
+            _backend_failed = True
+            return None
+        audio, sr = sf.read(io.BytesIO(result.audio), dtype="float32")
+        return audio.astype(np.float32), sr
+    except Exception:  # noqa: BLE001 — any Kokoro failure falls back to Edge
+        _backend_failed = True
+        return None
+
+
 def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
-    """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet
-    (Edge TTS), about a second: short lines it says often ("Done.") are kept."""
+    """Text -> (mono float32 audio, sample rate). Local Kokoro first (offline,
+    British butler voice); Edge TTS + the metallic effect only as a fallback."""
+    local = _local_synth(text, voice)
+    if local is not None:
+        return local
     if len(text) <= 60:
         return _short(text, voice)
     return _synth(text, voice)
@@ -154,7 +196,7 @@ if __name__ == "__main__":
     print("ultron fx ok")
     if len(sys.argv) > 1:  # python -m ultron.ultron_voice out.wav "text"
         a, r = synth(
-            sys.argv[2] if len(sys.argv) > 2 else "I am Ultron. How can I help, sir?"
+            sys.argv[2] if len(sys.argv) > 2 else "I am Jarvis. How can I help, sir?"
         )
         open(sys.argv[1], "wb").write(wav_bytes(a, r))
         print("wrote", sys.argv[1])

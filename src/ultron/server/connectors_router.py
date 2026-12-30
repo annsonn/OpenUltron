@@ -528,6 +528,13 @@ def create_connectors_router():
                     from pathlib import Path
 
                     instance._connected = Path(req.path).is_dir()
+                    if connector_id == "obsidian" and instance._connected:
+                        # Remember the vault so it survives a server restart.
+                        from ultron.core.paths import get_config_dir
+
+                        get_config_dir().joinpath("obsidian-vault.txt").write_text(
+                            req.path, encoding="utf-8"
+                        )
 
             elif auth_type == "oauth":
                 # A pasted ``client_id:client_secret`` pair is NOT a completed

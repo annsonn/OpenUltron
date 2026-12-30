@@ -722,7 +722,7 @@ def main(argv: list[str] | None = None) -> int:
         say(f"desktop-services.log in {get_config_dir()} have the details.")
         return 1
     say("")
-    say('[OK] Ultron is running. Say "Ultron", or click the orb.')
+    say('[OK] Ultron is running. Say "Jarvis", or click the orb.')
     say("     The tray icon (near the clock) has Quit and other options.")
     return 0
 

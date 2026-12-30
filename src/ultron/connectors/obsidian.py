@@ -14,6 +14,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import quote
 
 from ultron.connectors._stubs import BaseConnector, Document, SyncStatus
+from ultron.core.paths import get_config_dir
 from ultron.core.registry import ConnectorRegistry
 from ultron.tools._stubs import ToolSpec
 
@@ -107,6 +108,13 @@ class ObsidianConnector(BaseConnector):
     auth_type = "filesystem"
 
     def __init__(self, vault_path: str = "") -> None:
+        if not vault_path:
+            # ponytail: the router builds connectors with no args, so remember
+            # the vault across restarts via a file written at connect time.
+            saved = get_config_dir() / "obsidian-vault.txt"
+            if saved.is_file():
+                # utf-8-sig: tolerate a BOM (PowerShell writes one by default).
+                vault_path = saved.read_text(encoding="utf-8-sig").strip()
         self._vault_path = vault_path
         self._connected: bool = bool(vault_path) and Path(vault_path).is_dir()
         self._items_synced: int = 0
