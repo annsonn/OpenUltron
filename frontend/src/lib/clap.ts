@@ -14,7 +14,7 @@ const MIN_RMS = 0.001; // absolute energy bar, whatever the floor is
 const MIN_CREST = 4.5; // peak / rms: sharp, not sustained
 const MAX_CLAP_S = 0.15; // longer than this: speech, a knock, a door
 const MIN_GAP_S = 0.12; // closer: the echo of the first clap
-const MAX_GAP_S = 1.2; // wider: the first clap has expired
+const MAX_GAP_S = 0.6; // wider: a slower pair is no longer a clap
 const COOLDOWN_S = 1.5; // no second wake right after the first
 
 export class ClapDetector {

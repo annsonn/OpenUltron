@@ -30,7 +30,7 @@ class ClapDetector:
         min_crest: float = 4.5,  # peak / rms: sharp, not sustained
         max_clap_s: float = 0.15,  # longer than this: speech, a knock, a door
         min_gap_s: float = 0.12,  # closer: the echo of the first clap
-        max_gap_s: float = 1.2,  # wider: the first clap has expired
+        max_gap_s: float = 0.6,  # wider: a slower pair is no longer a clap
         cooldown_s: float = 1.5,  # no second wake right after the first
     ) -> None:
         self.sample_rate = sample_rate

@@ -829,10 +829,12 @@ class Ears:
             if s["clap"] and clap.process(chunk):
                 # A double clap: the same wake as saying the name — stop, listen,
                 # and whatever you say next is answered without the wake word.
+                # The clap itself is not your question: _hear starts unvoiced, so
+                # you get up to 5 s to begin speaking before the pause bar applies.
                 log.info("Double clap: waking")
                 mouth.stop()
                 self.app.set_state("hearing")
-                self._hear(stream, stt, [chunk], noise, wake_word=True)
+                self._hear(stream, stt, [], noise, wake_word=True)
                 pre.clear()
                 continue
             level = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2)))
