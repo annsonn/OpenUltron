@@ -57,6 +57,20 @@ def test_remember_forget_remind_words_are_unchanged():
     assert assistant_tools.languages is languages
 
 
+def test_remember_gate_accepts_natural_save_phrases():
+    """Users say 'save my hometown', not 'remember' — the gate must accept both."""
+    pattern = rf"\b({languages.phrases('remember')})\b"
+    for said in [
+        "save my hometown",
+        "Set the home city as Richmond Hill ON.",
+        "memorize this",
+        "add to memory: I prefer window seats",
+        "please remember my plate",
+    ]:
+        assert assistant_tools._asked(said, pattern), said
+    assert not assistant_tools._asked("open my mail", pattern)
+
+
 def test_the_hindi_voice_and_detection_come_from_the_pack():
     assert ultron_voice.HINDI_VOICE == "hi-IN-MadhurNeural"
     assert ultron_voice.is_hindi("नमस्ते सर")
