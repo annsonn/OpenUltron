@@ -161,12 +161,11 @@ def _is_ultron(port: int) -> bool:
 
 def _is_hud(port: int) -> bool:
     try:
-        return (
-            "<title>Ultron</title>"
-            in httpx.get(f"http://localhost:{port}/", timeout=2).text
-        )
+        text = httpx.get(f"http://localhost:{port}/", timeout=2).text
     except httpx.HTTPError:
         return False
+    # Both names: this fork titles the page "Jarvis", upstream "Ultron".
+    return "<title>Jarvis</title>" in text or "<title>Ultron</title>" in text
 
 
 def _pick_port(first: int, ours, env: str) -> int:
@@ -990,7 +989,7 @@ def _hud_window() -> int:
         title, cls = ctypes.create_unicode_buffer(64), ctypes.create_unicode_buffer(64)
         user32.GetWindowTextW(hwnd, title, 64)
         user32.GetClassNameW(hwnd, cls, 64)
-        if title.value == "Ultron" and cls.value == "Chrome_WidgetWin_1":
+        if title.value in ("Jarvis", "Ultron") and cls.value == "Chrome_WidgetWin_1":
             found.append(hwnd)
         return True
 
@@ -1760,13 +1759,13 @@ def main() -> None:
 if __name__ == "__main__":
     if "--check" in sys.argv:  # quick self-check, no mic or tray
         assert (
-            _WAKE_PREFIX.sub("", "Hey Ultron, what's the time?").strip()
+            _WAKE_PREFIX.sub("", "Hey Jarvis, what's the time?").strip()
             == "what's the time?"
         )
         assert (
-            _WAKE_PREFIX.match(" He Ultron")
-            and _WAKE_PREFIX.match("Altron.")
-            and not _WAKE_PREFIX.match("Ultraviolet light")
+            _WAKE_PREFIX.match(" He Jarvis")
+            and _WAKE_PREFIX.match("Jarvis.")
+            and not _WAKE_PREFIX.match("Jarvisonlight")
         )
         assert _HALLUCINATION.match("Thank you.") and not _HALLUCINATION.match(
             "thank you for the help"
