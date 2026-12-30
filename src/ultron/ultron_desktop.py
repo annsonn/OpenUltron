@@ -1593,7 +1593,7 @@ class UltronApp:
             Item(
                 "Support Ultron",
                 lambda *_: webbrowser.open(
-                    "https://github.com/codeWithNitish01/OpenUltron#support-ultron"
+                    "https://github.com/annsonn/OpenUltron"
                 ),
             ),
             Item("Quit Ultron", self.quit),
@@ -1656,7 +1656,7 @@ class UltronApp:
         self.set_state("idle")
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
         threading.Thread(target=self.ears.run, daemon=True, name="ultron-ears").start()
-        self.mouth.say("Ultron online.")
+        self.mouth.say("Jarvis online.")
 
     def run(self) -> None:
         import pystray
