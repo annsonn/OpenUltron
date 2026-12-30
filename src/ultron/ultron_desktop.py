@@ -40,6 +40,7 @@ import httpx
 import numpy as np
 
 from ultron import first_run, voice_id
+from ultron.clap import ClapDetector
 from ultron.core.paths import get_config_dir
 from ultron.server.browser_control import LINUX_BROWSERS
 
@@ -65,6 +66,7 @@ log = logging.getLogger("ultron.desktop")
 
 _DEFAULTS = {
     "listening": True,
+    "clap": True,  # a double clap wakes Jarvis without the wake word
     "ollama_autostart": False,
     "private_voice": False,
     "mic": "",
@@ -815,6 +817,8 @@ class Ears:
         s = self.app.s
         mouth = self.app.mouth
         noise = 300.0
+        # Fresh per stream: a reopened mic forgets any half-heard clap.
+        clap = ClapDetector(sample_rate=SR)
         # The 0.4 s before the trigger: the soft start of "Ul-tron" is under the
         # loudness bar, and Whisper hears nothing without it.
         pre: collections.deque = collections.deque(maxlen=5)
@@ -822,6 +826,15 @@ class Ears:
             chunk = stream.read(CHUNK)[0][:, 0]
             if not s["listening"] or self.app.hud_listening:
                 self.app.set_state("paused")
+                continue
+            if s["clap"] and clap.process(chunk):
+                # A double clap: the same wake as saying the name — stop, listen,
+                # and whatever you say next is answered without the wake word.
+                log.info("Double clap: waking")
+                mouth.stop()
+                self.app.set_state("hearing")
+                self._hear(stream, stt, [chunk], noise, wake_word=True)
+                pre.clear()
                 continue
             level = float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2)))
             follow = (
@@ -1545,6 +1558,11 @@ class UltronApp:
                 'Listening ("Ultron")',
                 self._toggle("listening"),
                 checked=lambda _i: self.s["listening"],
+            ),
+            Item(
+                "Clap wake (double clap)",
+                self._toggle("clap"),
+                checked=lambda _i: self.s["clap"],
             ),
             Item(
                 "Private voice (offline, robotic)",

@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 // like Teams), or inside the HUD where that API is missing.
 //
 // On the video, only what helps: Lens-style brackets around the object you hold up,
-// your fingertips, and a hold-to-confirm ring for the two gestures. Hand tracking and
+// your fingertips, and a hold-to-confirm ring for the gestures. Hand tracking and
 // object detection run in a sandboxed frame (MediaPipe), never with Ultron's API.
 
 type Pt = [number, number];
@@ -15,7 +15,7 @@ type Hand = { pts: Pt[]; gesture: string; score: number };
 type Obj = { label: string; score: number; box: [number, number, number, number] };
 type Float = 'none' | 'pip' | 'page' | 'app';
 type DocPip = { requestWindow(o: { width: number; height: number }): Promise<Window> };
-export type VisionGesture = 'stop' | 'ask';
+export type VisionGesture = 'stop' | 'ask' | 'newChat';
 
 /** Opened by the desktop app (?app=1): it floats this whole window small and on top. */
 export const IN_APP = new URLSearchParams(location.search).has('app');
@@ -23,11 +23,13 @@ export const IN_APP = new URLSearchParams(location.search).has('app');
 /** The current camera frame as a JPEG data URL, or null when vision mode is off. */
 export const visionFrame: { grab: () => string | null } = { grab: () => null };
 
-// The two gestures. A gesture counts once it is seen in 4 of the last 6 frames with
+// The gestures. A gesture counts once it is seen in 4 of the last 6 frames with
 // score >= 0.6 from a hand close to the camera, then held for `hold` ms.
 const GESTURES: Record<string, { action: VisionGesture; label: string; done: string; hold: number; whenBusy: boolean }> = {
   Open_Palm: { action: 'stop', label: '✋ Hold to stop', done: 'Stopped', hold: 600, whenBusy: true },
+  Closed_Fist: { action: 'stop', label: '✊ Hold to stop', done: 'Stopped', hold: 600, whenBusy: true },
   Pointing_Up: { action: 'ask', label: '☝ Hold to ask', done: 'Looking…', hold: 900, whenBusy: false },
+  Victory: { action: 'newChat', label: '✌ Hold for new chat', done: 'Fresh start', hold: 900, whenBusy: false },
 };
 const TIPS = [4, 8, 12, 16, 20];
 
@@ -405,8 +407,9 @@ export function VisionMode({
         </div>
         {float === 'none' && track && trackState === 'on' && (
           <div className="jv-vis-help" aria-hidden>
-            <span>✋ hold while I talk: stop</span>
+            <span>✋ or ✊ hold while I talk: stop</span>
             <span>☝ hold: “what is this?”</span>
+            <span>✌ hold: new chat</span>
           </div>
         )}
         {error && <p className="jv-vis-err">{error}</p>}

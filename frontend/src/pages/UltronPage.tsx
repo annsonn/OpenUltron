@@ -5,6 +5,7 @@ import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Se
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
 import { cameraCommand, checkLink, dropQueue, fetchHistory, hub, hudListening, isSynced, listenOnce, loadLink, localModel, logTurn, LOOK_SAID, askedLook, lookCommand, onNativePhone, onPhone, onWebPhone, saveLink, setupLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { conversation, deleteChat, MAIN, MAX_LINES, newChat, openChat, readChats, renameChat, saveTurn, setLines, switchChat, type ChatLine, type Chats } from '../lib/chats';
+import { ClapDetector } from '../lib/clap';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { awake, giveUp, playOut } from '../lib/awake';
 import { isHindi, replyIn, replyLanguage } from '../lib/language';
@@ -98,6 +99,7 @@ export type Settings = {
   sensitivity: number; // 1 (noisy room) .. 5 (quiet room)
   pauseMs: number; // silence that ends your sentence
   bargeIn: boolean; // talking while Ultron speaks interrupts it
+  clap: boolean; // a double clap wakes Jarvis without the wake word
   look: Look; // phone: what Ultron opens with; by voice or the button it changes until you close it
   orb: 'neural' | 'classic'; // neural = v3 particle orb (WebGL), classic = filament web
 };
@@ -119,6 +121,7 @@ const DEFAULTS: Settings = {
   sensitivity: 3,
   pauseMs: 1600,
   bargeIn: true,
+  clap: true,
   look: 'orb',
   orb: 'neural',
 };
@@ -646,6 +649,7 @@ export function UltronPage() {
   const stopMicRef = useRef<() => void>(() => {});
   const micAnalyserRef = useRef<AnalyserNode | null>(null);
   const pcmRef = useRef<Ring | null>(null); // the last seconds of mic audio
+  const clapRef = useRef<ClapDetector | null>(null); // double-clap wake, fed by the mic tap
   const outAnalyserRef = useRef<AnalyserNode | null>(null);
   const earsOnRef = useRef(false); // the local ears are waiting for a sentence
   const draftRef = useRef<Draft | null>(null); // the sentence so far, written down during the pause
@@ -1068,6 +1072,30 @@ export function UltronPage() {
     sourceRef.current = null;
   }, []);
 
+  /** Double clap: stop whatever Ultron is doing and open the wake window. */
+  const clapWake = useCallback(() => {
+    if (phaseRef.current === 'thinking' || phaseRef.current === 'speaking') {
+      interrupt();
+      resume();
+    }
+    awakeRef.current = Date.now() + FOLLOW_UP_MS;
+    setAwakeUntil(awakeRef.current);
+    orbBeat('wakeAt');
+    say({ role: 'system', text: 'Double clap — I’m listening.' });
+  }, [interrupt, orbBeat, resume, say]);
+
+  /** Wipe the current conversation (voice "new chat", the ✌ gesture, the chat menu). */
+  const startFresh = useCallback(() => {
+    if (onPhone()) {
+      if (!keepChats(newChat)) return;
+      setLog([]);
+    } else localStorage.setItem(FRESH_KEY, String(Date.now() / 1000));
+    historyRef.current = [];
+    replyRef.current = '';
+    say({ role: 'ultron', text: 'Fresh start.' });
+    abortRef.current = null;
+  }, [keepChats, onPhone, say]);
+
   // ------------------------------------------------------------- conversation
   const respond = useCallback(
     async (text: string, spoken = false) => {
@@ -1147,14 +1175,7 @@ export function UltronPage() {
         return resume();
       }
       if (NEW_CHAT.test(text)) {
-        if (onPhone()) {
-          if (!keepChats(newChat)) return resume();
-          setLog([]);
-        } else localStorage.setItem(FRESH_KEY, String(Date.now() / 1000));
-        historyRef.current = [];
-        replyRef.current = '';
-        say({ role: 'ultron', text: 'Fresh start.' });
-        abortRef.current = null;
+        startFresh();
         return resume();
       }
       const chat = readChats().open;
@@ -1423,7 +1444,7 @@ export function UltronPage() {
       abortRef.current = null;
       resume();
     },
-    [go, keepChats, orbBeat, playBrowser, playKokoro, relink, resume, say],
+    [go, keepChats, orbBeat, playBrowser, playKokoro, relink, resume, say, startFresh],
   );
 
   /** Speak a server event (fired reminder, morning brief) without asking the model. */
@@ -1587,6 +1608,8 @@ export function UltronPage() {
         const x = e.inputBuffer.getChannelData(0);
         for (let i = 0; i < x.length; i++) ring.buf[(ring.pos + i) % ring.buf.length] = x[i];
         ring.pos += x.length;
+        // A double clap wakes Jarvis: no wake word needed for what you say next.
+        if (settingsRef.current.clap && clapRef.current?.process(x, ctx.sampleRate)) clapWake();
       };
       src.connect(tap);
       tap.connect(mute);
@@ -1596,6 +1619,7 @@ export function UltronPage() {
       streamRef.current = stream;
       micAnalyserRef.current = mic;
       vadRef.current.floor = 0.01;
+      clapRef.current = new ClapDetector();
       // Say so now rather than on the next 4 s poll: until the server knows, the
       // desktop app's own mic may take this same sentence and answer it twice (#227).
       pollRef.current?.();
@@ -1604,7 +1628,7 @@ export function UltronPage() {
       orbBeat('errorAt');
       say({ role: 'system', text: `Microphone unavailable: ${(e as Error).message}` });
     }
-  }, [orbBeat, resume, say, wakeSound]);
+  }, [clapWake, orbBeat, resume, say, wakeSound]);
 
   const stopMic = useCallback(() => {
     stopEars();
@@ -1612,6 +1636,7 @@ export function UltronPage() {
     streamRef.current = null;
     pcmRef.current?.stop();
     pcmRef.current = null;
+    clapRef.current = null;
     micAnalyserRef.current = null;
     if (phaseRef.current === 'listening') go('idle');
   }, [go, stopEars]);
@@ -1975,8 +2000,11 @@ export function UltronPage() {
           miniRef={visionMini}
           busy={phase === 'thinking' || phase === 'speaking'}
           onGesture={(g) => {
-            if (g === 'stop') interrupt(); // open palm held while Ultron talks
-            else void respond('What is this?'); // finger held up: ask about what's in view
+            if (g === 'stop') interrupt(); // open palm or fist held while Ultron talks
+            else if (g === 'newChat') {
+              startFresh();
+              resume();
+            } else void respond('What is this?'); // finger held up: ask about what's in view
           }}
         />
       )}
@@ -2684,6 +2712,12 @@ export function UltronPage() {
                 <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
               </Tip>
               <span>Say “Ultron” to start (follow-ups within 30 s don’t need it)</span>
+            </label>
+            <label className="jv-check">
+              <Tip text="Two sharp claps wake Jarvis and let you speak without the wake word. Works while the mic is on.">
+                <input type="checkbox" checked={settings.clap} onChange={(e) => update({ clap: e.target.checked })} />
+              </Tip>
+              <span>Double clap to wake (no “Jarvis” needed)</span>
             </label>
 
             <fieldset>
