@@ -11,6 +11,7 @@ browser to leak data to an attacker's URL.
 
 from __future__ import annotations
 
+import difflib
 import os
 import re
 import shlex
@@ -338,6 +339,21 @@ def _start_menu_shortcuts() -> dict[str, Path]:
     return found
 
 
+def _closest_app(key: str, lnks: dict[str, Path]) -> Path | None:
+    """The installed app whose name is closest to *key* by edit distance.
+
+    A misheard name ("bamboo studio" for "Bambu Studio") is no substring of the
+    real one, so the exact and substring passes miss it; similarity catches it.
+    The bar is high and the spoken name must have real length, so unrelated
+    apps never match."""
+    best, best_ratio = None, 0.0
+    for name, path in lnks.items():
+        ratio = difflib.SequenceMatcher(None, key, name).ratio()
+        if ratio > best_ratio:
+            best, best_ratio = path, ratio
+    return best if best_ratio >= 0.75 else None
+
+
 def _match_processes(name: str) -> list[psutil.Process]:
     """Running user apps whose exe or friendly name matches *name*."""
     from ultron.server.app_tracker import _NAMES
@@ -486,6 +502,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                     )
                 )
             hit = partial[0] if partial else None
+        if hit is None and not _MAC and not _LINUX and len(key) >= 4:
+            hit = _closest_app(key, lnks)  # a misheard name: "bamboo studio" ~ "Bambu Studio"
         if hit and hit.suffix == ".desktop":
             # Not xdg-open, which shows the file in an editor. A session of its own
             # keeps the app open when Ultron is stopped with Ctrl+C.

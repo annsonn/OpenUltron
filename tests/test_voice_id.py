@@ -34,6 +34,7 @@ def test_voice_routes_and_forget_command(tmp_path, monkeypatch):
     from ultron.server import ultron_brain
 
     monkeypatch.setattr(voice_id, "PRINT", tmp_path / "owner.npy")
+    monkeypatch.setattr(voice_id, "THRESH", tmp_path / "owner_threshold.npy")
     monkeypatch.setattr(voice_id, "ensure_model", lambda: True)
     monkeypatch.setattr(
         voice_id, "enroll", lambda clips: np.save(voice_id.PRINT, [1.0])
@@ -347,3 +348,67 @@ def test_desktop_drops_a_heard_command_that_is_not_the_owners(monkeypatch):
     assert not asked.wait(0.2) and not app.conversing
     hear(True)  # the same words in the owner's voice do go through
     assert asked.wait(2) and app.conversing
+
+
+def _enrolled(tmp_path, monkeypatch, vecs):
+    """Enroll *vecs* as the owner's clips (embed is faked); returns the print file."""
+    monkeypatch.setattr(voice_id, "PRINT", tmp_path / "owner.npy")
+    monkeypatch.setattr(voice_id, "THRESH", tmp_path / "owner_threshold.npy")
+    voice_id._owner.cache_clear()
+    voice_id._bar.cache_clear()
+    ordered = iter(vecs)
+    monkeypatch.setattr(voice_id, "embed", lambda _clip: next(ordered))
+    voice_id.enroll([np.zeros(1600, np.float32)] * len(vecs))
+    voice_id._owner.cache_clear()
+    voice_id._bar.cache_clear()
+    return tmp_path / "owner.npy"
+
+
+def test_enrolment_keeps_every_clip_and_calibrates_the_bar(tmp_path, monkeypatch):
+    import pytest
+
+    a = np.array([1.0, 0.0])
+    b = np.array([0.45, 0.893])  # a.b = 0.45, the weakest own pair
+    c = np.array([0.5, 0.866])  # a.c = 0.5, b.c ~ 1.0
+    _enrolled(tmp_path, monkeypatch, [a, b, c])
+    assert np.load(voice_id.PRINT).shape == (3, 2)  # every clip, not one average
+    # The bar is the weakest pair minus the margin, inside the clamp
+    assert np.load(voice_id.THRESH) == pytest.approx(0.45 - voice_id.MARGIN)
+
+
+def test_score_takes_the_best_matching_clip(tmp_path, monkeypatch):
+    import pytest
+
+    a = np.array([1.0, 0.0])
+    b = np.array([0.0, 1.0])
+    _enrolled(tmp_path, monkeypatch, [a, b])
+    monkeypatch.setattr(voice_id, "MODEL", tmp_path / "m.onnx")
+    voice_id.MODEL.write_bytes(b"model")  # active(): the model is there
+    monkeypatch.setattr(voice_id, "embed", lambda _clip: np.array([0.2, 0.98]))
+    speech = np.full(16000, 0.5, np.float32)  # 1 s of sound: judged, not too short
+    assert voice_id.score(speech) == pytest.approx(0.98)  # b's clip, not a's
+
+
+def test_an_older_averaged_voiceprint_still_loads(tmp_path, monkeypatch):
+    monkeypatch.setattr(voice_id, "PRINT", tmp_path / "owner.npy")
+    monkeypatch.setattr(voice_id, "THRESH", tmp_path / "owner_threshold.npy")
+    np.save(voice_id.PRINT, np.array([1.0, 0.0]))  # one averaged row, the old format
+    voice_id._owner.cache_clear()
+    voice_id._bar.cache_clear()
+    assert voice_id._owner().shape == (1, 2)
+    assert voice_id._bar() == voice_id.THRESHOLD  # no calibration: the fallback bar
+
+
+def test_an_env_override_wins_over_the_calibrated_bar(tmp_path, monkeypatch):
+    _enrolled(tmp_path, monkeypatch, [np.array([1.0, 0.0])])
+    monkeypatch.setenv("ULTRON_VOICE_ID", "0.42")
+    voice_id._bar.cache_clear()
+    assert voice_id._bar() == 0.42
+    monkeypatch.delenv("ULTRON_VOICE_ID")
+    voice_id._bar.cache_clear()
+
+
+def test_forget_removes_the_voiceprint_and_its_bar(tmp_path, monkeypatch):
+    _enrolled(tmp_path, monkeypatch, [np.array([1.0, 0.0])])
+    assert voice_id.forget()
+    assert not voice_id.PRINT.exists() and not voice_id.THRESH.exists()

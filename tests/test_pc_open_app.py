@@ -81,6 +81,37 @@ def test_mac_unknown_app_is_not_reported_as_opened(monkeypatch, tmp_path):
     assert opened == []
 
 
+def _windows(monkeypatch, tmp_path, *apps):
+    """Pretend to be a Windows PC with *apps* in the Start Menu."""
+    lnks = {name.lower(): tmp_path / f"{name}.lnk" for name in apps}
+    monkeypatch.setattr(pc_control, "_MAC", False)
+    monkeypatch.setattr(pc_control, "_LINUX", False)
+    monkeypatch.setattr(pc_control, "_start_menu_shortcuts", lambda: lnks)
+    monkeypatch.setattr(pc_control, "_running", lambda app: None)
+    opened = []
+    monkeypatch.setattr(pc_control, "open_path", opened.append)
+    return lnks, opened
+
+
+def test_a_misheard_app_name_still_opens_the_real_app(monkeypatch, tmp_path):
+    # "bamboo studio" is no substring of "Bambu Studio": edit distance catches it.
+    # Spotify, not Chrome: Chrome is in _ALIASES, which answers before shortcuts.
+    lnks, opened = _windows(monkeypatch, tmp_path, "Bambu Studio", "Spotify", "Notepad")
+
+    assert (
+        pc_control.run("open_app", {"name": "bamboo studio"}, "open bamboo studio")
+        == "Opened Bambu Studio."
+    )
+    assert opened == [str(lnks["bambu studio"])]
+
+    # An unrelated name stays unopened, and an exact name still wins outright.
+    assert pc_control.run("open_app", {"name": "zork"}, "open zork").startswith(
+        "I couldn't find an app called zork"
+    )
+    assert pc_control.run("open_app", {"name": "spotify"}, "open spotify") == "Opened Spotify."
+    assert opened == [str(lnks["bambu studio"]), str(lnks["spotify"])]
+
+
 def test_installed_apps_count_as_shortcuts_for_the_no_model_path(monkeypatch, tmp_path):
     # "open X" for a well-known app skips the model; on a Mac every installed app
     # counts as known.
