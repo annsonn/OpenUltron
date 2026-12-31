@@ -16,6 +16,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -23,9 +24,12 @@ import tempfile
 import time
 import webbrowser
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import quote_plus, urlparse
+from urllib.request import Request, urlopen
 
 import psutil
 
@@ -100,6 +104,18 @@ TOOLS = [
         "function": {
             "name": "system_status",
             "description": "Current CPU, RAM and disk usage plus the apps using the most memory/CPU.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "tower_status",
+            "description": (
+                "Check Tower, the user's Unraid home server: whether it is reachable on the "
+                "network, and whether the Qwen4 brain (llama.cpp), the Unraid web UI, Home "
+                "Assistant and the vault API are running. Read-only."
+            ),
             "parameters": {"type": "object", "properties": {}},
         },
     },
@@ -468,6 +484,63 @@ def _startup_entries() -> list[dict[str, Any]]:
 # -- tools (called by the brain) ------------------------------------------------
 
 
+# -- Tower (the Unraid home server) ------------------------------------------------
+# Read-only health probes; nothing here changes the server.
+
+# Tower's LAN address. An explicit ULTRON_TOWER_HOST wins, else the address the
+# brain itself uses (Tower serves the Qwen4 model), else this default.
+_TOWER_DEFAULT_HOST = "192.168.2.36"
+
+
+def _tower_host() -> str:
+    host = os.environ.get("ULTRON_TOWER_HOST", "").strip()
+    if host:
+        return host
+    base = os.environ.get("ULTRON_API_BASE", "").strip()
+    if base and (h := urlparse(base).hostname):
+        return h
+    return _TOWER_DEFAULT_HOST
+
+
+def _http_up(url: str, timeout: float = 2.5) -> bool:
+    """True when *url* gets any HTTP answer — even 401/404 proves the server is there."""
+    try:
+        with urlopen(Request(url), timeout=timeout):
+            return True
+    except HTTPError:  # answered, with an error status
+        return True
+    except Exception:  # refused, timeout, DNS: not there
+        return False
+
+
+def _tcp_up(host: str, port: int, timeout: float = 2.0) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _tower_status() -> dict[str, Any]:
+    """Is Tower reachable, and which of its services answer? Probes run in parallel."""
+    host = _tower_host()
+    services = {
+        "brain": f"http://{host}:8000/health",  # llama.cpp /health
+        "unraid": f"http://{host}/",  # the Unraid web UI
+        "home_assistant": f"http://{host}:8123/",
+        "vault_api": f"http://{host}:27123/",  # Obsidian Local REST API
+    }
+    with ThreadPoolExecutor(max_workers=len(services) + 1) as pool:
+        reachable = pool.submit(_tcp_up, host, 80).result()
+        up = {label: pool.submit(_http_up, url).result() for label, url in services.items()}
+    return {
+        "host": host,
+        "reachable": reachable,
+        "services": up,
+        "down": [label for label, is_up in up.items() if not is_up],
+    }
+
+
 def run(name: str, args: dict[str, Any], said: str) -> Any:
     """Run a tool. Returns a result, or {"confirm": text, "action": ..., "args": ...}."""
     if name == "open_app":
@@ -572,6 +645,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "disk_c_used_pct": round(disk.used / disk.total * 100),
             "top_apps_by_memory": [{"app": n, "ram_mb": round(m)} for n, m in top],
         }
+
+    if name == "tower_status":
+        return _tower_status()
 
     if name == "close_app":
         target = str(args.get("name", "")).strip()
