@@ -77,6 +77,10 @@ when the label is missing from the controls list; click is only for listed contr
 If you cannot find a safe match, use say to explain what you need rather than stopping
 without a command.
 
+The user's eBay store (Funko Pops, cards, props on eBay.ca) is managed in Seller Hub:
+open "https://www.ebay.ca/sellerhub" — they are signed in there. eBay blocks fast
+automation: on that site, act one careful step at a time, never a burst of clicks.
+
 Example. Request: add 2 and 3. Screen: Calculator, text "Display is 7".
 Your reply:
 press escape

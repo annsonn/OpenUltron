@@ -87,7 +87,7 @@ _WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _JARVIS + r"\b\W*", r
 _WAKE_ANY = re.compile(
     r"\b" + _JARVIS + r"\b", re.I
 )  # detection: "Jarvis" anywhere in the burst
-_STT_HINTS = "Jarvis, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome, Bambu Studio."
+_STT_HINTS = "Jarvis, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome, Bambu Studio, eBay Seller Hub."
 _VIRTUAL = re.compile(
     r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I
 )

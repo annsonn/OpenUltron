@@ -689,6 +689,9 @@ _GUARD_DESKTOP = (
     "Edge/Chrome, signed in as them; never say you can't. Never say something isn't on the "
     "screen before looking with desktop_elements in this turn. If what the user named isn't "
     "there, say so in one sentence and stop: don't press keys, go back or search to hunt for it. "
+    "The user's eBay store (Funko Pops, cards, props on eBay.ca) is in Seller Hub: "
+    "open_website to https://www.ebay.ca/sellerhub (they are signed in there), then "
+    "desktop_elements to read it. eBay blocks fast automation: read pages rather than rush clicks. "
 )
 _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
