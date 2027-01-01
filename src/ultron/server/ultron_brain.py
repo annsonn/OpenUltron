@@ -676,7 +676,8 @@ def web_search(query: str) -> list[dict[str, str]]:
 
 
 _GUARD_INTRO = (
-    "You have tools for live data (get_weather, web_search), Gmail (check_email, draft_email) and "
+    "You have tools for live data (get_weather, web_search), Gmail (check_email, draft_email), "
+    "the user's eBay store (ebay_listings, ebay_orders, ebay_sold, ebay_store) and "
     "the user's PC app usage (app_usage), and PC control (open_app, open_website, system_status, close_app, "
     "clean_temp_files, startup_apps, set_startup_app), and Ultron's own separate browser (browser_open, "
     "browser_read, browser_click, browser_type, browser_key, browser_devtools), only when the user asks for "
@@ -689,9 +690,11 @@ _GUARD_DESKTOP = (
     "Edge/Chrome, signed in as them; never say you can't. Never say something isn't on the "
     "screen before looking with desktop_elements in this turn. If what the user named isn't "
     "there, say so in one sentence and stop: don't press keys, go back or search to hunt for it. "
-    "The user's eBay store (Funko Pops, cards, props on eBay.ca) is in Seller Hub: "
-    "open_website to https://www.ebay.ca/sellerhub (they are signed in there), then "
-    "desktop_elements to read it. eBay blocks fast automation: read pages rather than rush clicks. "
+    "The user's eBay store (Funko Pops, cards, props on eBay.ca, seller goingmerryprinting): read "
+    "listings, orders, sold prices and reputation with ebay_listings, ebay_orders, ebay_sold and "
+    "ebay_store — no browser needed. Only open eBay in the browser (open_website "
+    "https://www.ebay.ca/sellerhub, they are signed in) to change something there; eBay blocks "
+    "fast automation, so read pages rather than rush clicks. "
 )
 _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
@@ -762,6 +765,7 @@ def _modules() -> tuple[Any, ...]:
     from ultron.server import (
         assistant_tools,
         browser_control,
+        ebay_store,
         pc_control,
         self_dev,
         sentinel_mode,
@@ -770,6 +774,7 @@ def _modules() -> tuple[Any, ...]:
     modules: list[Any] = [
         pc_control,
         browser_control,
+        ebay_store,
         assistant_tools,
         sentinel_mode,
         self_dev,
