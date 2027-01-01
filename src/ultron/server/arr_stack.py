@@ -261,28 +261,49 @@ def _post(name: str, path: str, payload: dict[str, Any]) -> tuple[Any, str | Non
 
 
 def _queue_row(name: str, rec: dict[str, Any]) -> dict[str, Any]:
+    """One queue entry in Sonarr v4 / Radarr's real shape: timeleft is a
+    'HH:MM:SS' string, problems arrive as statusMessages, and an item waiting
+    on import has size 0."""
     size = rec.get("size") or 0
     left = rec.get("sizeleft") or 0
     pct = round(100 * (size - left) / size) if size else None
-    seconds = rec.get("timeleft") or 0
+    parts = str(rec.get("timeleft") or "0:0:0").split(":")
+    try:
+        seconds = int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+    except (ValueError, IndexError):
+        seconds = 0
+    warnings = [
+        str(m)
+        for sm in rec.get("statusMessages") or []
+        if isinstance(sm, dict)
+        for m in sm.get("messages") or []
+    ]
+    quality = ((rec.get("quality") or {}).get("quality") or {}).get("name") or ""
     return {
         "instance": _INSTANCES[name]["label"],
-        "show_or_movie": rec.get("seriesTitle") or rec.get("movieTitle") or "",
         "title": rec.get("title") or "",
+        "protocol": rec.get("protocol") or "",
+        "quality": quality,
+        "status": rec.get("status") or "",
+        "state": rec.get("trackedDownloadState") or "",
         "progress_pct": pct,
         "size_left_mb": round(left / 1_000_000, 1),
-        "time_left_min": round(seconds / 60, 1) if seconds else 0,
-        "protocol": rec.get("protocol") or "",
-        "state": rec.get("state") or "",
+        "time_left_min": round(seconds / 60, 1),
+        "warnings": warnings[:3],
     }
 
 
 def _history_row(name: str, rec: dict[str, Any]) -> dict[str, Any]:
+    """One history entry: grabs carry the indexer in `data`, imports carry paths."""
+    data = rec.get("data") if isinstance(rec.get("data"), dict) else {}
     return {
         "instance": _INSTANCES[name]["label"],
-        "title": rec.get("seriesTitle") or rec.get("movieTitle") or rec.get("title") or "",
-        "event": str(rec.get("eventType") or rec.get("event") or "activity"),
-        "time": str(rec.get("eventTime") or rec.get("date") or ""),
+        "event": str(rec.get("eventType") or "activity"),
+        "release": str(rec.get("sourceTitle") or rec.get("title") or ""),
+        "time": str(rec.get("date") or rec.get("eventTime") or ""),
+        "detail": str(
+            data.get("indexer") or data.get("importedPath") or data.get("droppedPath") or ""
+        ),
     }
 
 
@@ -450,8 +471,10 @@ def _tool_add(args: dict[str, Any]) -> Any:
         return f"{inst['label']} has no quality profile yet — set one up in its web UI first."
     if not isinstance(folders, list) or not folders:
         return f"{inst['label']} has no root folder yet — set one up in its web UI first."
+    hd = [p for p in profiles if "hd" in str(p.get("name") or "").lower()]
     profile = next(
-        (p for p in profiles if "hd" in str(p.get("name") or "").lower()), profiles[0]
+        (p for p in hd if "1080" in str(p.get("name") or "")),
+        hd[0] if hd else profiles[0],
     )
     folder = str((folders[0] or {}).get("path") or folders[0] or "")
 

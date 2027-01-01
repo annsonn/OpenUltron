@@ -122,13 +122,17 @@ def test_queue_normalizes_sonarr_and_radarr(monkeypatch):
                         {
                             "records": [
                                 {
-                                    "seriesTitle": "Severance",
-                                    "title": "S01E01",
+                                    "title": "Severance S01E01 1080p WEB",
+                                    "protocol": "torrent",
                                     "size": 2_000_000_000,
                                     "sizeleft": 500_000_000,
-                                    "timeleft": 600,
-                                    "protocol": "torrent",
-                                    "state": "downloading",
+                                    "timeleft": "00:10:00",
+                                    "status": "downloading",
+                                    "trackedDownloadState": "downloading",
+                                    "quality": {"quality": {"name": "WEBDL-1080p"}},
+                                    "statusMessages": [
+                                        {"title": "t", "messages": ["slow indexer"]}
+                                    ],
                                 }
                             ]
                         },
@@ -138,7 +142,18 @@ def test_queue_normalizes_sonarr_and_radarr(monkeypatch):
                     "2.6:7878/api/v3/queue",
                     _Resp(
                         200,
-                        {"records": [{"movieTitle": "Dune", "title": "Dune", "size": 0, "sizeleft": 0}]},
+                        {
+                            "records": [
+                                {
+                                    "title": "Dune",
+                                    "size": 0,
+                                    "sizeleft": 0,
+                                    "timeleft": "00:00:00",
+                                    "status": "completed",
+                                    "trackedDownloadState": "importPending",
+                                }
+                            ]
+                        },
                     ),
                 ),
             ]
@@ -146,11 +161,14 @@ def test_queue_normalizes_sonarr_and_radarr(monkeypatch):
     )
     out = arr_stack.run("arr_queue", {}, "")
     rows = out["data"]["downloading"]
-    sev = next(r for r in rows if r["show_or_movie"] == "Severance")
+    sev = next(r for r in rows if r["title"].startswith("Severance"))
     assert sev["progress_pct"] == 75
     assert sev["size_left_mb"] == 500.0
-    assert sev["time_left_min"] == 10.0
-    assert any(r["show_or_movie"] == "Dune" for r in rows)
+    assert sev["time_left_min"] == 10.0  # "HH:MM:SS" string parsed
+    assert sev["quality"] == "WEBDL-1080p"
+    assert sev["warnings"] == ["slow indexer"]
+    dune = next(r for r in rows if r["title"] == "Dune")
+    assert dune["status"] == "completed" and dune["state"] == "importPending"
 
 
 def test_search_finds_across_libraries(monkeypatch):
@@ -213,7 +231,14 @@ def test_add_prefers_exact_match_and_hd_profile(monkeypatch):
                 ),
                 (
                     "2.3:8989/api/v3/qualityprofile",
-                    _Resp(200, [{"id": 1, "name": "Any"}, {"id": 4, "name": "HD-1080p"}]),
+                    _Resp(
+                        200,
+                        [
+                            {"id": 1, "name": "Any"},
+                            {"id": 2, "name": "HD-720p"},
+                            {"id": 4, "name": "HD-1080p"},
+                        ],
+                    ),
                 ),
                 ("2.3:8989/api/v3/rootfolder", _Resp(200, [{"path": "/data/anime"}])),
             ]
@@ -317,8 +342,18 @@ def test_recent_returns_events_with_notes(monkeypatch):
                         200,
                         {
                             "records": [
-                                {"seriesTitle": "Severance", "eventType": "failed", "eventTime": "2027-01-01T00:00:00Z"},
-                                {"seriesTitle": "Severance", "eventType": "imported", "eventTime": "2026-12-30T00:00:00Z"},
+                                {
+                                    "eventType": "failed",
+                                    "sourceTitle": "Fake.Release.EXE",
+                                    "date": "2027-01-01T00:00:00Z",
+                                    "data": {},
+                                },
+                                {
+                                    "eventType": "downloadFolderImported",
+                                    "sourceTitle": "Severance S01E01",
+                                    "date": "2026-12-30T00:00:00Z",
+                                    "data": {"importedPath": "/tv/Severance"},
+                                },
                             ]
                         },
                     ),
@@ -330,6 +365,8 @@ def test_recent_returns_events_with_notes(monkeypatch):
     events = out["data"]["events"]
     assert len(events) == 2
     assert events[0]["event"] == "failed"
+    assert events[0]["release"] == "Fake.Release.EXE"
+    assert events[1]["detail"] == "/tv/Severance"
     assert out["data"]["notes"]["Sonarr anime"] == "no API key configured"
 
 
