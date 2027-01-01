@@ -677,7 +677,10 @@ def web_search(query: str) -> list[dict[str, str]]:
 
 _GUARD_INTRO = (
     "You have tools for live data (get_weather, web_search), Gmail (check_email, draft_email), "
-    "the user's eBay store (ebay_listings, ebay_orders, ebay_sold, ebay_store) and "
+    "the user's eBay store (ebay_listings, ebay_orders, ebay_sold, ebay_store), "
+    "the user's media stack on the LAN (arr_status, arr_queue, arr_search, arr_add, arr_indexers, "
+    "arr_recent — Sonarr TV, Sonarr anime, Radarr and Prowlarr; only arr_add writes and it always "
+    "asks the user to confirm first, never add anything without their yes) and "
     "the user's PC app usage (app_usage), and PC control (open_app, open_website, system_status, close_app, "
     "clean_temp_files, startup_apps, set_startup_app), and Ultron's own separate browser (browser_open, "
     "browser_read, browser_click, browser_type, browser_key, browser_devtools), only when the user asks for "
@@ -763,6 +766,7 @@ def _guard_prompt() -> str:
 
 def _modules() -> tuple[Any, ...]:
     from ultron.server import (
+        arr_stack,
         assistant_tools,
         browser_control,
         ebay_store,
@@ -775,6 +779,7 @@ def _modules() -> tuple[Any, ...]:
         pc_control,
         browser_control,
         ebay_store,
+        arr_stack,
         assistant_tools,
         sentinel_mode,
         self_dev,

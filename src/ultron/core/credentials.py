@@ -69,6 +69,14 @@ TOOL_CREDENTIALS: dict[str, list[str]] = {
     "xmpp": ["XMPP_JID", "XMPP_PASSWORD"],
     "feishu": ["FEISHU_APP_ID", "FEISHU_APP_SECRET"],
     "nostr": ["NOSTR_PRIVATE_KEY"],
+    # Local *Arr media stack (Sonarr TV/Anime, Radarr, Prowlarr on the LAN).
+    # Each key unlocks one instance; the tools skip instances without one.
+    "arr_stack": [
+        "ARR_SONARR_TV_KEY",
+        "ARR_SONARR_ANIME_KEY",
+        "ARR_RADARR_KEY",
+        "ARR_PROWLAR_KEY",
+    ],
 }
 
 
@@ -91,6 +99,16 @@ OPTIONAL_TOOL_CREDENTIALS: dict[str, frozenset[str]] = {
     # Recent USD releases, the USD calendar and every catalogue are keyless;
     # the key unlocks other currencies, full history and FX rates.
     "fx_macro_data": frozenset({"FXMACRODATA_API_KEY"}),
+    # Every arr_stack key only unlocks one instance of the media stack; the
+    # tools still report and serve the instances that are configured.
+    "arr_stack": frozenset(
+        {
+            "ARR_SONARR_TV_KEY",
+            "ARR_SONARR_ANIME_KEY",
+            "ARR_RADARR_KEY",
+            "ARR_PROWLAR_KEY",
+        }
+    ),
 }
 
 
