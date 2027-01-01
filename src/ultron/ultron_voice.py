@@ -85,13 +85,17 @@ def warm() -> None:
     """Import the voice libraries in the background so the first reply isn't late.
 
     scipy.signal alone took ~40 s to import on a busy PC, and the HUD waited on
-    it before speaking the first sentence after every server start.
+    it before speaking the first sentence after every server start. The local
+    Kokoro voice is warmed in the same thread: model load (~3.5 s cached) plus
+    the first pipeline build (~2.3 s) otherwise land on the first spoken line.
     """
 
     def load() -> None:
         import edge_tts  # noqa: F401
         import scipy.signal  # noqa: F401
         import soundfile  # noqa: F401
+
+        _local_synth("Warming up the voice.", None)  # best effort; falls back quietly
 
     threading.Thread(target=load, name="ultron-voice-warm", daemon=True).start()
 

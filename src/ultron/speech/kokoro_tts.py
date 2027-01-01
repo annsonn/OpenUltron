@@ -16,6 +16,7 @@ from __future__ import annotations
 import builtins
 import io
 import logging
+import os
 import sys
 import threading
 import types
@@ -48,6 +49,62 @@ _DEFAULT_VOICE_ID = "af_heart"
 # warning to stdout when it is omitted, which lands mid-conversation in voice mode.
 _KOKORO_REPO_ID = "hexgrad/Kokoro-82M"
 _IMPORT_LOCK = threading.RLock()
+
+# Model init makes an unauthenticated round-trip to huggingface.co for every
+# file unless offline mode is on: measured ~14.5 s versus ~3.5 s fully offline,
+# and that wait landed on the first spoken line after a start. Flip to offline
+# once these files are cached locally, so a fresh install still downloads.
+# The house voice is checked too: an uncached voice would fail synthesis in
+# offline mode, and the caller then falls back to Edge TTS.
+_OFFLINE_FILES = ("config.json", "kokoro-v1_0.pth", "voices/bm_george.pt")
+_OFFLINE_PROBE = False
+
+
+def _skip_hub_roundtrips() -> None:
+    """Set HF offline mode when the Kokoro files are cached; idempotent."""
+    global _OFFLINE_PROBE
+    if _OFFLINE_PROBE:
+        return
+    _OFFLINE_PROBE = True
+    if os.environ.get("HF_HUB_OFFLINE"):
+        return  # already offline by configuration
+    try:
+        from huggingface_hub import try_to_load_from_cache
+
+        cached = all(
+            (path := try_to_load_from_cache(_KOKORO_REPO_ID, name)) is not None
+            and path != -1
+            for name in _OFFLINE_FILES
+        )
+    except Exception:  # noqa: BLE001 — probe failure means stay online
+        cached = False
+    if not cached:
+        return
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    try:
+        # constants read the environment at import time; if something imported
+        # huggingface_hub before this probe, patch the global that
+        # is_offline_mode() resolves at call time.
+        import huggingface_hub.constants as hf_constants
+
+        hf_constants.HF_HUB_OFFLINE = True
+    except ImportError:  # pragma: no cover — hf_hub always ships with kokoro
+        pass
+
+
+def _cpu_threads() -> None:
+    """One torch thread per physical core, measured best on the desktop PC.
+
+    The default (6 threads there) cost ~1.85 s for a three-sentence reply;
+    12 threads ~1.54 s, and all 24 logical threads were no better. Half the
+    logical CPUs is the physical-core count on hyper-threaded machines.
+    """
+    try:
+        import torch
+
+        torch.set_num_threads(max(1, (os.cpu_count() or 8) // 2))
+    except Exception:  # noqa: BLE001 — thread tuning is best-effort
+        pass
 
 
 def _import_kokoro() -> Any:
@@ -216,6 +273,9 @@ class KokoroTTSBackend(TTSBackend):
         if self._model is not None:
             return self._model
 
+        # Before huggingface_hub is first imported: it reads HF_HUB_OFFLINE
+        # from the environment once, at import time.
+        _skip_hub_roundtrips()
         try:
             KModel = _import_kokoro().KModel
         except ImportError as exc:
@@ -250,6 +310,8 @@ class KokoroTTSBackend(TTSBackend):
             raise RuntimeError(
                 f"Failed to initialize Kokoro on device {device!r}: {exc}"
             ) from exc
+        if device == "cpu":
+            _cpu_threads()
         return self._model
 
     @staticmethod
